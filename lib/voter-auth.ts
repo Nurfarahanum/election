@@ -96,21 +96,21 @@ export async function voterSessionId() {
 
 export async function findVoterSession(id: string) {
   const [session] = await prisma.$queryRaw<{
-    name: string; electionId: string; hasVoted: boolean; keyHash: string; credentialFingerprint: string;
+    name: string; electionId: string; hasVoted: boolean; keyHash: string; credentialFingerprint: string; venueIps: string[];
     status: ElectionStatus; startsAt: Date | null; endsAt: Date | null; resultsPublished: boolean;
   }[]>`
     SELECT v.name, v."electionId", v."hasVoted", v."keyHash", s."credentialFingerprint",
-           e.status, e."startsAt", e."endsAt", e."resultsPublished"
+           e.status, e."startsAt", e."endsAt", e."resultsPublished", e."venueIps"
     FROM "VoterSession" s JOIN "Voter" v ON v.id = s."voterId"
     JOIN "Election" e ON e.id = v."electionId"
     WHERE s.id = ${id}::uuid AND s."expiresAt" > NOW()
   `;
   if (!session || session.credentialFingerprint !== credentialFingerprint(session.keyHash)) return null;
-  const { name, electionId, hasVoted, status, startsAt, endsAt, resultsPublished } = session;
-  return { name, electionId, hasVoted, status, startsAt, endsAt, resultsPublished };
+  const { name, electionId, hasVoted, status, startsAt, endsAt, resultsPublished, venueIps } = session;
+  return { name, electionId, hasVoted, status, startsAt, endsAt, resultsPublished, venueIps };
 }
 
-export async function startVoterSession(code: string, key: string, ip: string) {
+export async function startVoterSession(code: string, key: string, ip: string, venue?: { ip: string; tokenHash: string }) {
   const entry = await loadLogin(code, ip);
   if (!entry?.electionId || !code) return { status: "invalid" } as const;
   const bucket = rateKey("code", `${entry.electionId}:${code}`);
@@ -151,14 +151,17 @@ export async function startVoterSession(code: string, key: string, ip: string) {
       SELECT 1 WHERE EXISTS (SELECT 1 FROM reset)
         OR NOT EXISTS (SELECT 1 FROM "VoterLoginLimit" WHERE "key" = ${bucket})
     ), verified AS MATERIALIZED (
-      SELECT v.id, v.name, v."electionId", v."hasVoted", e.status, e."startsAt", e."endsAt", e."resultsPublished"
+      SELECT v.id, v.name, v."electionId", v."hasVoted", e.status, e."startsAt", e."endsAt", e."resultsPublished", e."venueIps"
       FROM allowed CROSS JOIN "Voter" v JOIN "Election" e ON e.id = v."electionId"
       WHERE v.id = ${entry.voterId}::uuid AND v."keyHash" = ${entry.keyHash}
       FOR SHARE OF v
     ), eligible AS (
       SELECT id FROM verified WHERE
         (NOT "hasVoted" AND status IN ('OPEN', 'SCHEDULED')
-         AND (status = 'OPEN' OR "startsAt" <= NOW()) AND ("endsAt" IS NULL OR "endsAt" > NOW()))
+         AND (status = 'OPEN' OR "startsAt" <= NOW()) AND ("endsAt" IS NULL OR "endsAt" > NOW())
+         AND (cardinality("venueIps") = 0 OR (${venue?.ip ?? ""} = ANY("venueIps") AND EXISTS (
+           SELECT 1 FROM "VenueStation" s WHERE s."electionId" = verified."electionId" AND s."tokenHash" = ${venue?.tokenHash ?? ""} AND s."pairExpiresAt" IS NULL
+         ))))
         OR ("resultsPublished" AND (status = 'CLOSED' OR (status IN ('OPEN', 'SCHEDULED') AND "endsAt" <= NOW())))
     ), revoked AS (
       DELETE FROM "VoterSession" WHERE id = ${previous}::uuid AND EXISTS (SELECT 1 FROM eligible)

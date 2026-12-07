@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { issueStation } from "../../../lib/venue";
+import { effectiveStatus } from "../../../lib/election";
 import { currentAdmin } from "../../../lib/admin-auth";
-import { activeElection, AdminInputError, withElectionLock } from "../../../lib/admin-election";
+import { activeElection, AdminInputError, auditAdmin, withElectionLock } from "../../../lib/admin-election";
 import { brandingCommand, changeBranding } from "../../../lib/branding";
 import { ballotCommand, editBallot } from "../../../lib/ballot-admin";
 import { deletePhoto, preparePhoto, savePhoto } from "../../../lib/candidate-photo";
@@ -41,6 +43,24 @@ export async function POST(request: Request) {
     }
 
     const { action } = input.data;
+    if (action === "venue-pair-code") {
+      const number = z.coerce.number().int().min(1).max(10).safeParse(fields.number);
+      if (!number.success) throw new AdminInputError("Pilih nombor tablet 1 hingga 10.");
+      const pairing = issueStation();
+      await withElectionLock(election.id, async (tx, current) => {
+        if (!current.venueIps.length || effectiveStatus(current) === "CLOSED") {
+          throw new AdminInputError("Aktifkan mod dewan sebelum menjana kod.", 409);
+        }
+        const pairExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        await tx.venueStation.upsert({
+          where: { electionId_number: { electionId: current.id, number: number.data } },
+          create: { electionId: current.id, number: number.data, tokenHash: pairing.tokenHash, pairExpiresAt },
+          update: { tokenHash: pairing.tokenHash, pairExpiresAt },
+        });
+        await auditAdmin(tx, current.id, admin.id, "VENUE_PAIR_CODE", { station: number.data });
+      });
+      return json({ message: pairing.token });
+    }
     const branding = brandingCommand.safeParse(fields);
     if (branding.success) {
       await changeBranding(election.id, admin.id, branding.data);

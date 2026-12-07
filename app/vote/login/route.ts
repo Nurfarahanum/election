@@ -1,3 +1,6 @@
+import { activeElection } from "../../../lib/admin-election";
+import { effectiveStatus } from "../../../lib/election";
+import { approvedStation, venueAccess, venueError } from "../../../lib/venue";
 import { voterBallot } from "../../../lib/voter-view";
 import { voterLoginErrors } from "../voter-copy";
 import { acceptsOrigin, redirectAfterPost, requestIp } from "../../../lib/request-security";
@@ -11,7 +14,16 @@ export async function POST(request: Request) {
   const data = await request.formData();
   const code = voterCode.safeParse(data.get("code"));
   const key = voterKey.safeParse(data.get("key"));
-  const result = await startVoterSession(code.data ?? "", key.success ? key.data : "!", requestIp(request));
+  const election = await activeElection();
+  const restricted = election && election.venueIps.length > 0 && effectiveStatus(election) !== "CLOSED";
+  const access = restricted ? await venueAccess(request) : undefined;
+  if (restricted && (!access || !await approvedStation(election, access))) {
+    return request.headers.get("accept") === "application/json"
+      ? Response.json({ error: venueError }, { status: 403, headers: { "Cache-Control": "private, no-store" } })
+      : redirectAfterPost("/vote?ralat=venue");
+  }
+  const result = await startVoterSession(code.data ?? "", key.success ? key.data : "!",
+    access ? `station:${access.tokenHash}` : requestIp(request), access);
   if (request.headers.get("accept") !== "application/json") {
     return redirectAfterPost(result.status === "ok" ? "/vote" : `/vote?ralat=${result.status}`);
   }

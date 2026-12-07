@@ -18,6 +18,12 @@
   request_body /admin/account/password {
     max_size 16KB
   }
+  request_body /admin/venue {
+    max_size 16KB
+  }
+  request_body /vote/station/pair {
+    max_size 16KB
+  }
   reverse_proxy app:3000 {
     header_up X-Kopetro-Client-IP {remote_host}
   }

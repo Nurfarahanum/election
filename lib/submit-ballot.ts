@@ -2,19 +2,20 @@ import type { ElectionStatus } from "@prisma/client";
 import { validateSelection, type Selection } from "./ballot-selection";
 import { prisma } from "./db";
 import { effectiveStatus } from "./election";
+import { approvedStation, type venueAccess } from "./venue";
 import { credentialFingerprint } from "./voter-auth";
 
 type LockedBallot = {
-  electionId: string; status: ElectionStatus; startsAt: Date | null; endsAt: Date | null;
+  electionId: string; venueIps: string[]; status: ElectionStatus; startsAt: Date | null; endsAt: Date | null;
   voterId: string; hasVoted: boolean; keyHash: string; credentialFingerprint: string;
   positions: { id: string; maxChoices: number; candidates: { id: string }[] }[];
 };
 
-export async function submitBallot(sessionId: string, selection: Selection) {
+export async function submitBallot(sessionId: string, selection: Selection, access: Awaited<ReturnType<typeof venueAccess>>) {
   return prisma.$transaction(async (tx) => {
     // Concurrent voters share the election lock. Administrative changes take it exclusively.
     const [voter] = await tx.$queryRaw<LockedBallot[]>`
-      SELECT e.id AS "electionId", e.status, e."startsAt", e."endsAt", v.id AS "voterId", v."hasVoted",
+      SELECT e.id AS "electionId", e."venueIps", e.status, e."startsAt", e."endsAt", v.id AS "voterId", v."hasVoted",
              v."keyHash", s."credentialFingerprint",
              COALESCE((
                SELECT json_agg(json_build_object('id', p.id, 'maxChoices', p."maxChoices", 'candidates',
@@ -30,6 +31,10 @@ export async function submitBallot(sessionId: string, selection: Selection) {
     if (!voter || voter.credentialFingerprint !== credentialFingerprint(voter.keyHash)) return "session" as const;
     if (voter.hasVoted) return "voted" as const;
     if (effectiveStatus(voter) !== "OPEN") return "closed" as const;
+
+    if (voter.venueIps.length && !await approvedStation({ id: voter.electionId, venueIps: voter.venueIps }, access, tx)) {
+      return "venue" as const;
+    }
 
     if (!validateSelection(selection, voter.positions)) return "invalid" as const;
 

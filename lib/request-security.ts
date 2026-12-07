@@ -18,7 +18,7 @@ export function acceptsOrigin(request: Request) {
 }
 
 // Use the IP header overwritten by the deployment platform.
-export function requestIp(request: Request) {
+export function requestIp(request: Pick<Request, "headers">) {
   const client = request.headers.get(process.env.VERCEL === "1" ? "x-vercel-forwarded-for" : "x-kopetro-client-ip") ?? "";
   return isIP(client) ? client : "unknown";
 }

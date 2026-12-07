@@ -45,7 +45,7 @@ export function BallotForm({ electionId, action, target, children, label, plain 
         {children}
         <button type="submit" className={plain ? "ghost" : "btn"}>{pending ? "Memproses…" : label}</button>
       </fieldset>
-      {message && <p role={message.error ? "alert" : "status"} className={message.error ? "form-error" : "mut"}>{message.text}</p>}
+      {message && <p role={message.error ? "alert" : "status"} className={message.error ? "form-error" : "mut wrap-anywhere"}>{message.text}</p>}
     </form>
   );
 }
