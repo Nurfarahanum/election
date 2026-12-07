@@ -30,6 +30,8 @@ model Election {
   voters           Voter[]
   ballots          Ballot[]
   auditLogs        AuditLog[]
+  venueIps         String[]       @default([])
+  venueStations    VenueStation[]
 }
 
 model Position {
@@ -153,4 +155,14 @@ model VoterLoginLimit {
 model PreviewMedia {
   filename String @id
   bytes    Bytes
+}
+
+model VenueStation {
+  electionId String   @db.Uuid
+  number     Int
+  tokenHash  String
+  pairExpiresAt DateTime? @db.Timestamptz(3)
+  election   Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+
+  @@id([electionId, number])
 }

@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { approvedStation, venueAccess, venueError } from "../../lib/venue";
 import { activeElection } from "../../lib/admin-election";
 import { electionResults } from "../../lib/election-results";
 import { RefreshData } from "../refresh-data";
@@ -13,12 +15,21 @@ export default async function VotePage({ searchParams }: { searchParams: Promise
   const sessionId = await voterSessionId();
   const voter = sessionId ? await findVoterSession(sessionId) : null;
 
+  const election = voter ? { ...voter, id: voter.electionId } : await activeElection();
+  const restricted = election && election.venueIps.length > 0 && effectiveStatus(election) !== "CLOSED";
+  const station = restricted ? await approvedStation(election, await venueAccess()) : null;
+  if (restricted && !station) {
+    return <section className="card mx-auto max-w-[420px]">
+      <h2 className="text-lg font-bold">Undian dalam dewan</h2>
+      <p className="my-2">{venueError}</p>
+      <Link href="/vote/station" className="underline">Padankan tablet</Link>
+    </section>;
+  }
   if (!voter) {
-    const election = await activeElection();
     const resultsAvailable = election && effectiveStatus(election) === "CLOSED" && election.resultsPublished;
     const { ralat } = await searchParams;
     const message = ralat && Object.hasOwn(voterLoginErrors, ralat) ? voterLoginErrors[ralat as keyof typeof voterLoginErrors] : null;
-    return <VoterSignIn resultsAvailable={Boolean(resultsAvailable)} message={message} />;
+    return <VoterSignIn station={station?.number} resultsAvailable={Boolean(resultsAvailable)} message={message} />;
   }
 
   const status = effectiveStatus(voter);
@@ -28,7 +39,7 @@ export default async function VotePage({ searchParams }: { searchParams: Promise
     return (
       <>
         <RefreshData />
-        {voter.hasVoted ? <VoteConfirmation name={voter.name} /> : <div className="mb-3"><VoterLogout /></div>}
+        {voter.hasVoted ? <VoteConfirmation name={voter.name} station={station?.number} /> : <div className="mb-3"><VoterLogout /></div>}
         {published?.results && (
           <>
             <h2 className="mb-3 text-lg font-bold">Keputusan</h2>
@@ -50,5 +61,5 @@ export default async function VotePage({ searchParams }: { searchParams: Promise
   }
 
   const positions = await voterBallot(voter.electionId);
-  return <BallotFlow name={voter.name} positions={positions} />;
+  return <BallotFlow station={station?.number} name={voter.name} positions={positions} />;
 }

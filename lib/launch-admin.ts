@@ -44,6 +44,9 @@ export async function changeElection(
     }
     case "election-open":
       requireState(controls.canOpen);
+      if (election.venueIps.length && !election.endsAt) {
+        throw new AdminInputError("Tetapkan jadual dan waktu tamat sebelum membuka undian dalam dewan.");
+      }
       data = { status: "OPEN", startsAt: now, endsAt: election.endsAt, resultsPublished: false };
       message = "Undian dibuka.";
       break;

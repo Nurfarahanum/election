@@ -6,11 +6,11 @@ import { flushSync } from "react-dom";
 import { RefreshData } from "../refresh-data";
 import type { BallotPosition, Selection } from "../../lib/ballot-selection";
 
-export function VoterLogout() {
-  return <form method="post" action="/vote/logout"><button className="ghost" type="submit">Keluar</button></form>;
+export function VoterLogout({ next = false }: { next?: boolean }) {
+  return <form method="post" action="/vote/logout"><button className="ghost" type="submit">{next ? "Pengundi seterusnya" : "Keluar"}</button></form>;
 }
 
-export function VoteConfirmation({ name }: { name: string }) {
+export function VoteConfirmation({ name, station }: { name: string; station?: number }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   return (
@@ -18,13 +18,13 @@ export function VoteConfirmation({ name }: { name: string }) {
       <h2 id="vote-confirmation" ref={heading} tabIndex={-1} className="text-lg font-bold text-[var(--ok)]">
         Undi anda telah direkodkan
       </h2>
-      <p className="my-3">Terima kasih, {name}. Anda tidak boleh mengundi lagi.</p>
-      <VoterLogout />
+      <p className="my-3">{station ? "Terima kasih. Serahkan tablet kepada petugas." : `Terima kasih, ${name}. Anda tidak boleh mengundi lagi.`}</p>
+      <VoterLogout next={Boolean(station)} />
     </section>
   );
 }
 
-export function BallotFlow({ name, positions }: { name: string; positions: BallotPosition[] }) {
+export function BallotFlow({ name, positions, station }: { name: string; positions: BallotPosition[]; station?: number }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const errorNotice = useRef<HTMLParagraphElement>(null);
   const [picks, setPicks] = useState<Record<string, string[]>>({});
@@ -87,7 +87,7 @@ export function BallotFlow({ name, positions }: { name: string; positions: Ballo
     }
   }
 
-  if (step === "done") return <><RefreshData /><VoteConfirmation name={name} /></>;
+  if (step === "done") return <><RefreshData /><VoteConfirmation name={name} station={station} /></>;
 
   return (
     <>
